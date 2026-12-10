@@ -1,0 +1,13 @@
+{
+  "name": "goaledge-futbol",
+  "version": "1.0.0",
+  "description": "Aplicación web de analítica estadística de fútbol mundial: ganador, goles, ambos marcan y tiros de esquina con datos reales.",
+  "type": "module",
+  "scripts": {
+    "start": "node --max-old-space-size=380 server.js",
+    "test": "node --test tests/*.test.js"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}

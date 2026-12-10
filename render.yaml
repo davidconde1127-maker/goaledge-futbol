@@ -1,0 +1,11 @@
+services:
+  - type: web
+    name: goaledge-futbol
+    runtime: node
+    plan: free
+    buildCommand: ""
+    startCommand: node --max-old-space-size=380 server.js
+    healthCheckPath: /api/overview
+    envVars:
+      - key: NODE_ENV
+        value: production

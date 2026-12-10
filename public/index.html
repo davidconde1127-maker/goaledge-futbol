@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>GoalEdge · Analítica de Fútbol (Goles, Ganador, Córners, Ambos Marcan)</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark">GE</div>
+        <div>
+          <h1>GoalEdge <span class="badge-live">20 Ligas Mundiales</span></h1>
+          <p class="subtitle">Probabilidades reales de Ganador, Goles, Ambos Marcan y Tiros de Esquina</p>
+        </div>
+      </div>
+
+      <div class="topbar-controls">
+        <select id="leagueSelect" aria-label="Liga"></select>
+        <button type="button" class="btn btn-secondary" id="refreshDataBtn">↻ Actualizar Datos</button>
+      </div>
+    </header>
+
+    <section class="kpi-strip">
+      <div class="kpi-card">
+        <span class="kpi-label">Capital Efectivo</span>
+        <strong class="kpi-value" id="kpiBankroll">$1,000.00</strong>
+      </div>
+      <div class="kpi-card">
+        <span class="kpi-label">Acierto Alta Prob. (≥68%)</span>
+        <strong class="kpi-value accent" id="kpiHighProb">—</strong>
+      </div>
+      <div class="kpi-card">
+        <span class="kpi-label">Acierto Más/Menos 2.5</span>
+        <strong class="kpi-value accent" id="kpiOver25">—</strong>
+      </div>
+      <div class="kpi-card">
+        <span class="kpi-label">Rentabilidad (ROI)</span>
+        <strong class="kpi-value" id="kpiRoi">0.0%</strong>
+      </div>
+      <div class="kpi-card">
+        <span class="kpi-label">Base Mundial Cargada</span>
+        <strong class="kpi-value" id="kpiDataset">—</strong>
+      </div>
+    </section>
+
+    <nav class="tabs" role="tablist">
+      <button type="button" class="tab-btn active" data-tab="analyzer">1. Analizador de Partido</button>
+      <button type="button" class="tab-btn" data-tab="radar">2. Partidos de Hoy y Radar</button>
+      <button type="button" class="tab-btn" data-tab="backtest">3. Validación y Equipos</button>
+      <button type="button" class="tab-btn" data-tab="history">4. Historial y Capital</button>
+    </nav>
+
+    <main>
+      <!-- TAB 1: ANALYZER -->
+      <section class="tab-panel active" id="tab-analyzer">
+        <div class="card">
+          <div class="team-select-grid">
+            <div class="field">
+              <label for="homeSelect">Equipo Local</label>
+              <select id="homeSelect"></select>
+            </div>
+            <div class="vs-wrap">
+              <div class="vs-badge">VS</div>
+              <button type="button" class="btn btn-primary" id="analyzeBtn">Analizar Partido</button>
+              <button type="button" class="btn btn-ghost btn-sm" id="swapBtn">⇄ Invertir</button>
+            </div>
+            <div class="field">
+              <label for="awaySelect">Equipo Visitante</label>
+              <select id="awaySelect"></select>
+            </div>
+          </div>
+
+          <details class="odds-details">
+            <summary>Ingresar cuotas de tu casa de apuestas (opcional, para calcular Valor y Monto)</summary>
+            <div class="odds-grid">
+              <div class="field"><label for="oddsHome">Local (1)</label><input type="number" id="oddsHome" step="0.01" min="1.01" placeholder="Ej. 1.65" /></div>
+              <div class="field"><label for="oddsDraw">Empate (X)</label><input type="number" id="oddsDraw" step="0.01" min="1.01" placeholder="Ej. 3.80" /></div>
+              <div class="field"><label for="oddsAway">Visita (2)</label><input type="number" id="oddsAway" step="0.01" min="1.01" placeholder="Ej. 5.20" /></div>
+              <div class="field"><label for="odds1X">Doble Op. (1X)</label><input type="number" id="odds1X" step="0.01" min="1.01" placeholder="Ej. 1.22" /></div>
+              <div class="field"><label for="oddsOver25">Más 2.5 Goles</label><input type="number" id="oddsOver25" step="0.01" min="1.01" placeholder="Ej. 1.80" /></div>
+              <div class="field"><label for="oddsUnder25">Menos 2.5 Goles</label><input type="number" id="oddsUnder25" step="0.01" min="1.01" placeholder="Ej. 2.00" /></div>
+              <div class="field"><label for="oddsBttsYes">Ambos Marcan: Sí</label><input type="number" id="oddsBttsYes" step="0.01" min="1.01" placeholder="Ej. 1.75" /></div>
+              <div class="field"><label for="oddsCornersOver95">Más 9.5 Córners</label><input type="number" id="oddsCornersOver95" step="0.01" min="1.01" placeholder="Ej. 1.85" /></div>
+            </div>
+          </details>
+        </div>
+
+        <div id="analysisOutput"></div>
+      </section>
+
+      <!-- TAB 2: ESPN & RADAR -->
+      <section class="tab-panel" id="tab-radar">
+        <div class="two-col-header">
+          <div>
+            <h2>Partidos de Hoy / Próximos (ESPN Mundial)</h2>
+            <p class="muted">Consulta los partidos reales del calendario y ábrelos directo en el analizador.</p>
+          </div>
+          <button type="button" class="btn btn-secondary" id="loadEspnBtn">Consultar Partidos de Hoy</button>
+        </div>
+        <div id="espnContainer" class="cards-stack">
+          <div class="empty-state">Toca <strong>Consultar Partidos de Hoy</strong> para cargar los encuentros programados en las ligas mundiales.</div>
+        </div>
+
+        <div class="section-divider"></div>
+
+        <div class="two-col-header">
+          <div>
+            <h2>Radar de Alta Probabilidad (Liga Actual)</h2>
+            <p class="muted">Cruce automático de equipos activos para ubicar picks con mayor probabilidad.</p>
+          </div>
+        </div>
+        <div id="radarContainer" class="cards-grid"></div>
+      </section>
+
+      <!-- TAB 3: BACKTEST & TEAMS -->
+      <section class="tab-panel" id="tab-backtest">
+        <div class="card" id="backtestCard"></div>
+        <div class="card">
+          <h2>Tabla de Equipos (Goles y Córners Promedio)</h2>
+          <div class="table-wrap">
+            <table class="data-table" id="teamsTable">
+              <thead>
+                <tr>
+                  <th>Equipo</th>
+                  <th>PJ</th>
+                  <th>G-E-P</th>
+                  <th>Goles Favor</th>
+                  <th>Goles Contra</th>
+                  <th>Córners Favor</th>
+                  <th>Córners Contra</th>
+                  <th>Acción</th>
+                </tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 4: HISTORY -->
+      <section class="tab-panel" id="tab-history">
+        <div class="card">
+          <h2>Configuración de Capital y Riesgo</h2>
+          <div class="settings-row">
+            <div class="field">
+              <label for="inputBankroll">Capital Base ($)</label>
+              <input type="number" id="inputBankroll" min="10" step="10" value="1000" />
+            </div>
+            <div class="field">
+              <label for="inputKelly">Gestión de Monto (Kelly)</label>
+              <select id="inputKelly">
+                <option value="0.25">Conservador (0.25x Kelly)</option>
+                <option value="0.5">Equilibrado (0.50x Kelly)</option>
+                <option value="1">Agresivo (1.00x Kelly · máx 5%)</option>
+              </select>
+            </div>
+            <div class="field align-end">
+              <button type="button" class="btn btn-primary" id="saveSettingsBtn">Guardar</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2>Historial de Apuestas</h2>
+          <p class="muted" id="betSummaryText"></p>
+          <div class="table-wrap">
+            <table class="data-table" id="betsTable">
+              <thead>
+                <tr>
+                  <th>Fecha</th>
+                  <th>Partido</th>
+                  <th>Mercado / Selección</th>
+                  <th>Prob.</th>
+                  <th>Cuota</th>
+                  <th>Monto</th>
+                  <th>Estado</th>
+                  <th>Liquidar</th>
+                </tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+  <script type="module" src="/app.js"></script>
+</body>
+</html>
