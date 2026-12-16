@@ -140,7 +140,7 @@ function renderAnalysis(data) {
   document.getElementById('btnSaveBet').addEventListener('click', recordCurrentBet);
 }
 
-async function runAnalysis() {
+async function runAnalysis(homeLeagueCode = null, awayLeagueCode = null) {
   const homeTeam = document.getElementById('homeSelect').value;
   const awayTeam = document.getElementById('awaySelect').value;
   if (!homeTeam || !awayTeam) return;
@@ -153,6 +153,8 @@ async function runAnalysis() {
       method: 'POST',
       body: JSON.stringify({
         leagueCode: state.leagueCode,
+        homeLeagueCode,
+        awayLeagueCode,
         homeTeam,
         awayTeam,
         oddsHome: document.getElementById('oddsHome').value,
@@ -249,13 +251,15 @@ async function loadEspn() {
     box.querySelectorAll('[data-espn-i]').forEach((btn) => {
       btn.addEventListener('click', async () => {
         const ev = events[Number(btn.dataset.espnI)];
-        state.leagueCode = ev.leagueCode;
-        document.getElementById('leagueSelect').value = ev.leagueCode;
+        const homeL = ev.matchedHome.leagueCode;
+        const awayL = ev.matchedAway.leagueCode;
+        state.leagueCode = homeL === awayL ? homeL : 'WORLD';
+        document.getElementById('leagueSelect').value = state.leagueCode;
         await loadOverview();
-        document.getElementById('homeSelect').value = ev.matchedHome;
-        document.getElementById('awaySelect').value = ev.matchedAway;
+        document.getElementById('homeSelect').value = ev.matchedHome.name;
+        document.getElementById('awaySelect').value = ev.matchedAway.name;
         switchTab('analyzer');
-        runAnalysis();
+        runAnalysis(homeL, awayL);
       });
     });
   } catch (err) {
@@ -354,9 +358,11 @@ async function loadOverview() {
 
   const leagueSelect = document.getElementById('leagueSelect');
   if (!leagueSelect.options.length) {
-    leagueSelect.innerHTML = ov.leagues
-      .map((l) => `<option value="${l.code}">${l.name} (${l.matches})</option>`)
-      .join('');
+    leagueSelect.innerHTML =
+      `<option value="WORLD">🌍 Todas las Ligas (Cruce Mundial)</option>` +
+      ov.leagues
+        .map((l) => `<option value="${l.code}">${l.name} (${l.matches})</option>`)
+        .join('');
   }
   leagueSelect.value = ov.leagueCode;
 

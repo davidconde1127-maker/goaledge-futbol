@@ -113,17 +113,24 @@ export function createAppServer() {
       if (pathname === '/api/overview' && req.method === 'GET') {
         const engines = dataManager.getEngines();
         const leagueCode = url.searchParams.get('league') || 'E0';
-        const engine = engines.get(leagueCode) || engines.get('E0');
+        const isWorld = leagueCode === 'WORLD';
+        const engine = isWorld ? null : (engines.get(leagueCode) || engines.get('E0'));
         const state = dataManager.readUserState();
 
         let totalMatchesAll = 0;
         let totalTeamsAll = 0;
+        const allWorldTeams = [];
         const leaguesList = LEAGUES.map((meta) => {
           const eng = engines.get(meta.code);
           const count = eng ? eng.totalMatches : 0;
           const teamsCount = eng ? eng.teams.size : 0;
           totalMatchesAll += count;
           totalTeamsAll += teamsCount;
+          if (isWorld && eng) {
+            for (const t of eng.teams.values()) {
+              if (t.matches >= 4) allWorldTeams.push(serializeTeamSummary(t));
+            }
+          }
           return {
             code: meta.code,
             name: meta.name,
@@ -134,14 +141,16 @@ export function createAppServer() {
           };
         });
 
-        const teams = engine
-          ? [...engine.teams.values()]
-              .sort((a, b) => (b.wins * 3 + b.draws) / Math.max(1, b.matches) - (a.wins * 3 + a.draws) / Math.max(1, a.matches))
-              .map(serializeTeamSummary)
-          : [];
+        const teams = isWorld
+          ? allWorldTeams.sort((a, b) => a.name.localeCompare(b.name))
+          : (engine
+              ? [...engine.teams.values()]
+                  .sort((a, b) => (b.wins * 3 + b.draws) / Math.max(1, b.matches) - (a.wins * 3 + a.draws) / Math.max(1, a.matches))
+                  .map(serializeTeamSummary)
+              : []);
 
         return sendJson(res, 200, {
-          leagueCode: engine ? engine.meta.code : leagueCode,
+          leagueCode: isWorld ? 'WORLD' : (engine ? engine.meta.code : leagueCode),
           lastLoadedAt: dataManager.getLastLoadedAt(),
           totals: {
             matches: totalMatchesAll,
@@ -149,7 +158,7 @@ export function createAppServer() {
             leaguesLoaded: leaguesList.filter((l) => l.matches > 0).length,
           },
           leagues: leaguesList,
-          leagueStats: engine ? engine.leagueStats : null,
+          leagueStats: engine ? engine.leagueStats : { avgHomeGoals: 1.48, avgAwayGoals: 1.18, avgHomeCorners: 5.3, avgAwayCorners: 4.4, hasCornerData: true },
           backtest: engine ? engine.backtest : null,
           teams,
           settings: {
@@ -162,17 +171,43 @@ export function createAppServer() {
 
       if (pathname === '/api/predict' && req.method === 'POST') {
         const body = await readJsonBody(req);
+        const engines = dataManager.getEngines();
         const leagueCode = body.leagueCode || 'E0';
-        const engine = dataManager.getEngines().get(leagueCode);
-        if (!engine) return sendJson(res, 400, { error: 'Liga no encontrada o sin datos cargados.' });
 
-        const home = engine.teams.get(body.homeTeam);
-        const away = engine.teams.get(body.awayTeam);
+        let home = null;
+        let away = null;
+        let leagueStats = { avgHomeGoals: 1.48, avgAwayGoals: 1.18, avgHomeCorners: 5.3, avgAwayCorners: 4.4 };
+        let leagueName = 'Cruce Mundial';
+
+        if (leagueCode === 'WORLD' || body.homeLeagueCode || body.awayLeagueCode) {
+          const hEng = body.homeLeagueCode ? engines.get(body.homeLeagueCode) : null;
+          const aEng = body.awayLeagueCode ? engines.get(body.awayLeagueCode) : null;
+          home = hEng ? hEng.teams.get(body.homeTeam) : null;
+          away = aEng ? aEng.teams.get(body.awayTeam) : null;
+          if (!home) {
+            for (const eng of engines.values()) {
+              if (eng.teams.has(body.homeTeam)) { home = eng.teams.get(body.homeTeam); break; }
+            }
+          }
+          if (!away) {
+            for (const eng of engines.values()) {
+              if (eng.teams.has(body.awayTeam)) { away = eng.teams.get(body.awayTeam); break; }
+            }
+          }
+        } else {
+          const engine = engines.get(leagueCode);
+          if (!engine) return sendJson(res, 400, { error: 'Liga no encontrada o sin datos cargados.' });
+          home = engine.teams.get(body.homeTeam);
+          away = engine.teams.get(body.awayTeam);
+          leagueStats = engine.leagueStats;
+          leagueName = engine.meta.name;
+        }
+
         if (!home || !away) return sendJson(res, 400, { error: 'Selecciona equipo local y visitante.' });
         if (home.name === away.name) return sendJson(res, 400, { error: 'Elige dos equipos diferentes.' });
 
         const state = dataManager.readUserState();
-        const prediction = predictFootballMatch(home, away, engine.leagueStats);
+        const prediction = predictFootballMatch(home, away, leagueStats);
         const betting = evaluateFootballMarkets(prediction, home.name, away.name, {
           ...body,
           bankroll: body.bankroll || state.bankroll,
@@ -181,7 +216,7 @@ export function createAppServer() {
 
         return sendJson(res, 200, {
           leagueCode,
-          leagueName: engine.meta.name,
+          leagueName,
           homeTeam: serializeTeamSummary(home),
           awayTeam: serializeTeamSummary(away),
           prediction,
