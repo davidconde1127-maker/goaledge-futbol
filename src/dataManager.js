@@ -44,6 +44,16 @@ export const LEAGUES = [
   { code: 'RUS', name: 'Premier League (Rusia)', espn: 'rus.1', newUrl: 'https://www.football-data.co.uk/new/RUS.csv' },
   { code: 'FIN', name: 'Veikkausliiga (Finlandia)', espn: 'fin.1', newUrl: 'https://www.football-data.co.uk/new/FIN.csv' },
   { code: 'IRL', name: 'Premier Division (Irlanda)', espn: 'irl.1', newUrl: 'https://www.football-data.co.uk/new/IRL.csv' },
+  // Ligas y Copas cargadas directamente desde ESPN
+  { code: 'UCL', name: 'UEFA Champions League', espn: 'uefa.champions', espnHistory: true },
+  { code: 'UEL', name: 'UEFA Europa League', espn: 'uefa.europa', espnHistory: true },
+  { code: 'COL', name: 'Liga BetPlay (Colombia)', espn: 'col.1', espnHistory: true },
+  { code: 'LIB', name: 'Copa Libertadores', espn: 'conmebol.libertadores', espnHistory: true },
+  { code: 'SUD', name: 'Copa Sudamericana', espn: 'conmebol.sudamericana', espnHistory: true },
+  { code: 'CHI', name: 'Primera División (Chile)', espn: 'chi.1', espnHistory: true },
+  { code: 'ECU', name: 'LigaPro (Ecuador)', espn: 'ecu.1', espnHistory: true },
+  { code: 'PER', name: 'Liga 1 (Perú)', espn: 'per.1', espnHistory: true },
+  { code: 'KSA', name: 'Saudi Pro League (Arabia)', espn: 'ksa.1', espnHistory: true },
 ];
 
 const EXTRA_ESPN_CUPS = [
@@ -94,7 +104,7 @@ export function createDataManager(rootDir) {
 
   function loadLeagueFromDisk(meta) {
     const allRows = [];
-    if (meta.newUrl) {
+    if (meta.espnHistory || meta.newUrl) {
       const content = readMaybeGz(path.join(dataDir, `${meta.code}.csv`));
       if (content) {
         const parsed = parseCsv(content, NEEDED_COLUMNS);
@@ -143,12 +153,52 @@ export function createDataManager(rootDir) {
     }
   }
 
+  async function downloadEspnLeagueHistory(meta, targetPath) {
+    try {
+      const now = new Date();
+      const start = new Date(now.getTime() - 240 * 86400000);
+      const fmt = (d) => d.toISOString().slice(0, 10).replaceAll('-', '');
+      const url = `https://site.api.espn.com/apis/site/v2/sports/soccer/${meta.espn}/scoreboard?dates=${fmt(start)}-${fmt(now)}&limit=400`;
+      const res = await fetch(url, { signal: AbortSignal.timeout(10000) });
+      if (!res.ok) return false;
+      const json = await res.json();
+      const lines = ['Date,HomeTeam,AwayTeam,FTHG,FTAG'];
+      for (const ev of json.events || []) {
+        const comp = ev.competitions?.[0];
+        if (!comp?.status?.type?.completed) continue;
+        const comps = comp.competitors || [];
+        const h = comps.find((c) => c.homeAway === 'home');
+        const a = comps.find((c) => c.homeAway === 'away');
+        if (!h || !a) continue;
+        const hName = (h.team?.displayName || h.team?.shortDisplayName || '').replaceAll(',', ' ');
+        const aName = (a.team?.displayName || a.team?.shortDisplayName || '').replaceAll(',', ' ');
+        const hg = Number(h.score);
+        const ag = Number(a.score);
+        if (!hName || !aName || !Number.isFinite(hg) || !Number.isFinite(ag)) continue;
+        const dateStr = (ev.date || '').slice(0, 10);
+        lines.push(`${dateStr},${hName},${aName},${hg},${ag}`);
+      }
+      if (lines.length <= 1) return false;
+      writeGz(targetPath, lines.join('\n'));
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   async function refreshRemoteDatasets() {
     fs.mkdirSync(dataDir, { recursive: true });
     const tasks = [];
     for (const meta of LEAGUES) {
-      if (meta.newUrl) {
+      if (meta.espnHistory) {
         tasks.push({
+          type: 'espn',
+          meta,
+          targetPath: path.join(dataDir, `${meta.code}.csv`),
+        });
+      } else if (meta.newUrl) {
+        tasks.push({
+          type: 'csv',
           url: meta.newUrl,
           targetPath: path.join(dataDir, `${meta.code}.csv`),
           marker: null,
@@ -156,6 +206,7 @@ export function createDataManager(rootDir) {
       } else {
         for (const s of meta.seasons) {
           tasks.push({
+            type: 'csv',
             url: `https://www.football-data.co.uk/mmz4281/${s}/${meta.code}.csv`,
             targetPath: path.join(dataDir, `${meta.code}_${s}.csv`),
             marker: 'HomeTeam',
@@ -169,7 +220,11 @@ export function createDataManager(rootDir) {
     for (let i = 0; i < tasks.length; i += 5) {
       const batch = tasks.slice(i, i + 5);
       const results = await Promise.all(
-        batch.map((t) => downloadOne(t.url, t.targetPath, t.marker))
+        batch.map((t) =>
+          t.type === 'espn'
+            ? downloadEspnLeagueHistory(t.meta, t.targetPath)
+            : downloadOne(t.url, t.targetPath, t.marker)
+        )
       );
       updatedCount += results.filter(Boolean).length;
     }

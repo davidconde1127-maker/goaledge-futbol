@@ -1,8 +1,69 @@
 const state = {
   leagueCode: 'E0',
+  homePick: null, // { name, leagueCode, leagueName }
+  awayPick: null,
   overview: null,
   lastAnalysis: null,
 };
+
+function setTeamPick(side, teamObj) {
+  if (side === 'home') {
+    state.homePick = teamObj;
+    document.getElementById('searchHome').value = teamObj.name;
+    document.getElementById('pillHome').innerHTML =
+      `<strong>${teamObj.name}</strong> · <small>${teamObj.leagueName || teamObj.leagueCode}</small>`;
+  } else {
+    state.awayPick = teamObj;
+    document.getElementById('searchAway').value = teamObj.name;
+    document.getElementById('pillAway').innerHTML =
+      `<strong>${teamObj.name}</strong> · <small>${teamObj.leagueName || teamObj.leagueCode}</small>`;
+  }
+}
+
+function setupTeamAutocomplete(inputId, listId, side) {
+  const input = document.getElementById(inputId);
+  const list = document.getElementById(listId);
+  let timer = null;
+
+  async function doSearch(q) {
+    try {
+      const res = await api(`/api/teams/search?q=${encodeURIComponent(q)}&limit=20`);
+      const teams = res.teams || [];
+      if (!teams.length) {
+        list.innerHTML = '<div class="autocomplete-item"><span>Sin coincidencias</span></div>';
+      } else {
+        list.innerHTML = teams
+          .map(
+            (t, idx) => `<div class="autocomplete-item" data-idx="${idx}">
+              <span><strong>${t.name}</strong></span>
+              <span class="muted">${t.leagueName} (${t.matches} PJ)</span>
+            </div>`
+          )
+          .join('');
+        list.querySelectorAll('.autocomplete-item[data-idx]').forEach((el) => {
+          el.addEventListener('mousedown', () => {
+            const picked = teams[Number(el.dataset.idx)];
+            if (picked) {
+              setTeamPick(side, picked);
+              list.classList.add('hidden');
+              runAnalysis();
+            }
+          });
+        });
+      }
+      list.classList.remove('hidden');
+    } catch (err) {
+      showToast(err.message);
+    }
+  }
+
+  input.addEventListener('input', () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => doSearch(input.value), 160);
+  });
+  input.addEventListener('focus', () => doSearch(input.value));
+  input.addEventListener('blur', () => setTimeout(() => list.classList.add('hidden'), 180));
+}
 
 function fmtPct(p) {
   return `${(Number(p || 0) * 100).toFixed(1)}%`;
@@ -140,23 +201,22 @@ function renderAnalysis(data) {
   document.getElementById('btnSaveBet').addEventListener('click', recordCurrentBet);
 }
 
-async function runAnalysis(homeLeagueCode = null, awayLeagueCode = null) {
-  const homeTeam = document.getElementById('homeSelect').value;
-  const awayTeam = document.getElementById('awaySelect').value;
-  if (!homeTeam || !awayTeam) return;
-  if (homeTeam === awayTeam) {
+async function runAnalysis() {
+  if (!state.homePick || !state.awayPick) return;
+  if (state.homePick.name === state.awayPick.name && state.homePick.leagueCode === state.awayPick.leagueCode) {
     showToast('Elige dos equipos diferentes.');
     return;
   }
+  const sameLeague = state.homePick.leagueCode === state.awayPick.leagueCode;
   try {
     const res = await api('/api/predict', {
       method: 'POST',
       body: JSON.stringify({
-        leagueCode: state.leagueCode,
-        homeLeagueCode,
-        awayLeagueCode,
-        homeTeam,
-        awayTeam,
+        leagueCode: sameLeague ? state.homePick.leagueCode : 'WORLD',
+        homeLeagueCode: state.homePick.leagueCode,
+        awayLeagueCode: state.awayPick.leagueCode,
+        homeTeam: state.homePick.name,
+        awayTeam: state.awayPick.name,
         oddsHome: document.getElementById('oddsHome').value,
         oddsDraw: document.getElementById('oddsDraw').value,
         oddsAway: document.getElementById('oddsAway').value,
@@ -218,8 +278,8 @@ async function loadRadar() {
   box.querySelectorAll('[data-radar-i]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const m = list[Number(btn.dataset.radarI)];
-      document.getElementById('homeSelect').value = m.homeTeam;
-      document.getElementById('awaySelect').value = m.awayTeam;
+      setTeamPick('home', { name: m.homeTeam, leagueCode: m.leagueCode, leagueName: m.leagueCode });
+      setTeamPick('away', { name: m.awayTeam, leagueCode: m.leagueCode, leagueName: m.leagueCode });
       switchTab('analyzer');
       runAnalysis();
     });
@@ -251,15 +311,10 @@ async function loadEspn() {
     box.querySelectorAll('[data-espn-i]').forEach((btn) => {
       btn.addEventListener('click', async () => {
         const ev = events[Number(btn.dataset.espnI)];
-        const homeL = ev.matchedHome.leagueCode;
-        const awayL = ev.matchedAway.leagueCode;
-        state.leagueCode = homeL === awayL ? homeL : 'WORLD';
-        document.getElementById('leagueSelect').value = state.leagueCode;
-        await loadOverview();
-        document.getElementById('homeSelect').value = ev.matchedHome.name;
-        document.getElementById('awaySelect').value = ev.matchedAway.name;
+        setTeamPick('home', { name: ev.matchedHome.name, leagueCode: ev.matchedHome.leagueCode, leagueName: ev.leagueName });
+        setTeamPick('away', { name: ev.matchedAway.name, leagueCode: ev.matchedAway.leagueCode, leagueName: ev.leagueName });
         switchTab('analyzer');
-        runAnalysis(homeL, awayL);
+        runAnalysis();
       });
     });
   } catch (err) {
@@ -297,7 +352,7 @@ function renderBacktestAndTeams(overview) {
 
   tbody.querySelectorAll('[data-pick-team]').forEach((btn) => {
     btn.addEventListener('click', () => {
-      document.getElementById('homeSelect').value = btn.dataset.pickTeam;
+      setTeamPick('home', { name: btn.dataset.pickTeam, leagueCode: state.leagueCode, leagueName: state.leagueCode });
       switchTab('analyzer');
       runAnalysis();
     });
@@ -372,14 +427,10 @@ async function loadOverview() {
   document.getElementById('kpiRoi').textContent = `${ov.betStats.roiPct >= 0 ? '+' : ''}${ov.betStats.roiPct}%`;
   document.getElementById('kpiDataset').textContent = `${ov.totals.matches.toLocaleString('en-US')} partidos`;
 
-  const homeSel = document.getElementById('homeSelect');
-  const awaySel = document.getElementById('awaySelect');
-  const opts = ov.teams.map((t) => `<option value="${t.name}">${t.name} (${t.matches} PJ)</option>`).join('');
-  homeSel.innerHTML = opts;
-  awaySel.innerHTML = opts;
-  if (ov.teams.length >= 2) {
-    homeSel.value = ov.teams[0].name;
-    awaySel.value = ov.teams[1].name;
+  if (!state.homePick && !state.awayPick && ov.teams.length >= 2) {
+    const lName = ov.leagues.find((l) => l.code === ov.leagueCode)?.name || ov.leagueCode;
+    setTeamPick('home', { name: ov.teams[0].name, leagueCode: ov.teams[0].leagueCode || ov.leagueCode, leagueName: lName });
+    setTeamPick('away', { name: ov.teams[1].name, leagueCode: ov.teams[1].leagueCode || ov.leagueCode, leagueName: lName });
     await runAnalysis();
   }
 
@@ -397,13 +448,15 @@ function wireEvents() {
 
   document.getElementById('analyzeBtn').addEventListener('click', runAnalysis);
   document.getElementById('swapBtn').addEventListener('click', () => {
-    const h = document.getElementById('homeSelect');
-    const a = document.getElementById('awaySelect');
-    const tmp = h.value;
-    h.value = a.value;
-    a.value = tmp;
+    if (!state.homePick || !state.awayPick) return;
+    const tmp = state.homePick;
+    setTeamPick('home', state.awayPick);
+    setTeamPick('away', tmp);
     runAnalysis();
   });
+
+  setupTeamAutocomplete('searchHome', 'listHome', 'home');
+  setupTeamAutocomplete('searchAway', 'listAway', 'away');
 
   document.getElementById('loadEspnBtn').addEventListener('click', loadEspn);
 

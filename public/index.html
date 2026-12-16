@@ -12,7 +12,7 @@
       <div class="brand">
         <div class="brand-mark">GE</div>
         <div>
-          <h1>GoalEdge <span class="badge-live">32 Ligas + Copas Mundiales</span></h1>
+          <h1>GoalEdge <span class="badge-live">41 Ligas + Copas Mundiales</span></h1>
           <p class="subtitle">Probabilidades reales de Ganador, Goles, Ambos Marcan y Tiros de Esquina</p>
         </div>
       </div>
@@ -59,8 +59,12 @@
         <div class="card">
           <div class="team-select-grid">
             <div class="field">
-              <label for="homeSelect">Equipo Local</label>
-              <select id="homeSelect"></select>
+              <label for="searchHome">Equipo Local (escribe cualquier equipo del mundo)</label>
+              <div class="autocomplete-wrap">
+                <input type="text" id="searchHome" placeholder="Ej. Arsenal, Real Madrid, Millonarios..." autocomplete="off" />
+                <div class="autocomplete-list hidden" id="listHome"></div>
+              </div>
+              <div class="selected-pill" id="pillHome">Cargando...</div>
             </div>
             <div class="vs-wrap">
               <div class="vs-badge">VS</div>
@@ -68,8 +72,12 @@
               <button type="button" class="btn btn-ghost btn-sm" id="swapBtn">⇄ Invertir</button>
             </div>
             <div class="field">
-              <label for="awaySelect">Equipo Visitante</label>
-              <select id="awaySelect"></select>
+              <label for="searchAway">Equipo Visitante (escribe cualquier equipo del mundo)</label>
+              <div class="autocomplete-wrap">
+                <input type="text" id="searchAway" placeholder="Ej. Liverpool, Barcelona, Nacional..." autocomplete="off" />
+                <div class="autocomplete-list hidden" id="listAway"></div>
+              </div>
+              <div class="selected-pill" id="pillAway">Cargando...</div>
             </div>
           </div>
 
