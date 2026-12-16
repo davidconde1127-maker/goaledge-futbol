@@ -169,6 +169,36 @@ export function createAppServer() {
         });
       }
 
+      if (pathname === '/api/teams/search' && req.method === 'GET') {
+        const q = (url.searchParams.get('q') || '').trim().toLowerCase();
+        const limit = Math.min(40, Math.max(1, Number(url.searchParams.get('limit')) || 20));
+        const engines = dataManager.getEngines();
+        const matches = [];
+
+        for (const eng of engines.values()) {
+          for (const t of eng.teams.values()) {
+            if (t.matches < 2) continue;
+            if (q && !t.name.toLowerCase().includes(q) && !eng.meta.name.toLowerCase().includes(q)) {
+              continue;
+            }
+            matches.push({
+              name: t.name,
+              leagueCode: eng.meta.code,
+              leagueName: eng.meta.name,
+              matches: t.matches,
+              starts: q ? (t.name.toLowerCase().startsWith(q) ? 1 : 0) : 0,
+            });
+          }
+        }
+
+        matches.sort((a, b) => {
+          if (b.starts !== a.starts) return b.starts - a.starts;
+          return b.matches - a.matches;
+        });
+
+        return sendJson(res, 200, { teams: matches.slice(0, limit) });
+      }
+
       if (pathname === '/api/predict' && req.method === 'POST') {
         const body = await readJsonBody(req);
         const engines = dataManager.getEngines();

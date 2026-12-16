@@ -155,29 +155,40 @@ export function createDataManager(rootDir) {
 
   async function downloadEspnLeagueHistory(meta, targetPath) {
     try {
-      const now = new Date();
-      const start = new Date(now.getTime() - 240 * 86400000);
-      const fmt = (d) => d.toISOString().slice(0, 10).replaceAll('-', '');
-      const url = `https://site.api.espn.com/apis/site/v2/sports/soccer/${meta.espn}/scoreboard?dates=${fmt(start)}-${fmt(now)}&limit=400`;
-      const res = await fetch(url, { signal: AbortSignal.timeout(10000) });
-      if (!res.ok) return false;
-      const json = await res.json();
+      const now = Date.now();
+      const fmt = (ms) => new Date(ms).toISOString().slice(0, 10).replaceAll('-', '');
+      const seenIds = new Set();
       const lines = ['Date,HomeTeam,AwayTeam,FTHG,FTAG'];
-      for (const ev of json.events || []) {
-        const comp = ev.competitions?.[0];
-        if (!comp?.status?.type?.completed) continue;
-        const comps = comp.competitors || [];
-        const h = comps.find((c) => c.homeAway === 'home');
-        const a = comps.find((c) => c.homeAway === 'away');
-        if (!h || !a) continue;
-        const hName = (h.team?.displayName || h.team?.shortDisplayName || '').replaceAll(',', ' ');
-        const aName = (a.team?.displayName || a.team?.shortDisplayName || '').replaceAll(',', ' ');
-        const hg = Number(h.score);
-        const ag = Number(a.score);
-        if (!hName || !aName || !Number.isFinite(hg) || !Number.isFinite(ag)) continue;
-        const dateStr = (ev.date || '').slice(0, 10);
-        lines.push(`${dateStr},${hName},${aName},${hg},${ag}`);
+
+      // Fetch in 30-day windows (last 120 days) so ESPN scoreboard API never rejects wide date ranges
+      for (let w = 0; w < 4; w += 1) {
+        const endMs = now - w * 30 * 86400000;
+        const startMs = now - (w + 1) * 30 * 86400000;
+        const url = `https://site.api.espn.com/apis/site/v2/sports/soccer/${meta.espn}/scoreboard?dates=${fmt(startMs)}-${fmt(endMs)}&limit=200`;
+        const res = await fetch(url, { signal: AbortSignal.timeout(8000) });
+        if (!res.ok) continue;
+        const json = await res.json();
+        for (const ev of json.events || []) {
+          if (ev.id && seenIds.has(ev.id)) continue;
+          const comp = ev.competitions?.[0];
+          const statusType = comp?.status?.type || ev.status?.type;
+          const isDone = Boolean(statusType?.completed) || statusType?.state === 'post';
+          if (!isDone) continue;
+          const comps = comp?.competitors || [];
+          const h = comps.find((c) => c.homeAway === 'home');
+          const a = comps.find((c) => c.homeAway === 'away');
+          if (!h || !a) continue;
+          const hName = (h.team?.displayName || h.team?.shortDisplayName || '').replaceAll(',', ' ');
+          const aName = (a.team?.displayName || a.team?.shortDisplayName || '').replaceAll(',', ' ');
+          const hg = Number(h.score);
+          const ag = Number(a.score);
+          if (!hName || !aName || !Number.isFinite(hg) || !Number.isFinite(ag)) continue;
+          if (ev.id) seenIds.add(ev.id);
+          const dateStr = (ev.date || '').slice(0, 10);
+          lines.push(`${dateStr},${hName},${aName},${hg},${ag}`);
+        }
       }
+
       if (lines.length <= 1) return false;
       writeGz(targetPath, lines.join('\n'));
       return true;
